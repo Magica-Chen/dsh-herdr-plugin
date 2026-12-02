@@ -7,7 +7,7 @@ import { setupStateReporting } from './events/state-report.ts'
 import { HerdrStatusTracker, OUTPUT_CAP, startHerdrServer } from './status.ts'
 import { HerdrDashboardTracker } from './dashboard.ts'
 import { truncateAnsiTail } from './terminal-ansi.ts'
-import { getBindingRegistry, getBoundPaneIds, getBoundWorkspaceIds, sessionIdFromTokens } from './binding-registry.ts'
+import { getBindingRegistry, getBoundPaneIds, getBoundWorkspaceIds, isSharedBinding, sessionIdFromTokens } from './binding-registry.ts'
 import { registerHerdrSkill } from './skill.ts'
 import { registerSnapshot } from './tools/snapshot.ts'
 import { registerAgentList } from './tools/agent-list.ts'
@@ -28,6 +28,8 @@ import { registerWorkspaceClose } from './tools/workspace-close.ts'
 import { registerPaneClose } from './tools/pane-close.ts'
 import { registerWorkspaceRename } from './tools/workspace-rename.ts'
 import { registerPaneRename } from './tools/pane-rename.ts'
+import { launchSidebarHerdr, registerOpenSidebar } from './tools/open-sidebar.ts'
+import { getRoute, setRouteResolver } from './herdr-routing.ts'
 import { resolveTerminalSessionConfig } from './config.ts'
 import { probeTerminalSession, type TerminalSessionCapability } from './terminal-session/capability.ts'
 import { resolveSessionConnection } from './terminal-session/process.ts'
@@ -94,6 +96,29 @@ export function apply(ctx: Context, config: ConfigType) {
   registerWorkspaceRename(ctx)
   registerPaneRename(ctx)
 
+  // 侧栏终端：在 DSH 右侧栏新开终端运行 herdr TUI
+  registerOpenSidebar(ctx, config)
+
+  // 会话级路由：默认每个 DSH 会话的 herdr_* 工具都作用于其专属 herdr 会话（侧栏），
+  // 绝不触碰用户共享的 herdr，除非该会话显式以 shared 打开（或配置 sidebarMode: shared）
+  setRouteResolver(async (sessionId, signal) => {
+    const current = getRoute(sessionId)
+    if (current?.shared) return current
+    if (!current && config.sidebarMode === 'shared') return null
+    const agents = (ctx as unknown as { get(name: string): unknown }).get('agents') as { get(id: string): { id: string; session?: unknown } | undefined } | undefined
+    const agent = agents?.get(sessionId)
+    if (!agent) {
+      if (current) return current
+      throw new Error('cannot resolve this conversation\'s dedicated herdr session (session not active); refusing to fall back to the shared herdr')
+    }
+    // 确保 server 运行并在侧栏打开（已打开则复用标签），同时记录路由
+    await launchSidebarHerdr(ctx, agent, config, current
+      ? { herdrSession: current.session ?? 'default', signal }
+      : { mode: 'new', signal })
+    return getRoute(sessionId) ?? null
+  })
+  ctx.effect(() => () => setRouteResolver(null))
+
   // M5 状态面板：跟踪器（agent 状态 + 输出缓冲 + server ping）+ HTTP 端点
   const tracker = new HerdrStatusTracker(ctx, ctx.herdr, {
     pollIntervalMs: 2000,
@@ -116,6 +141,7 @@ export function apply(ctx: Context, config: ConfigType) {
   let offBindingRoute: (() => void) | null = null
   let offPaneSessionRoute: (() => void) | null = null
   let offStartRoute: (() => void) | null = null
+  let offOpenSidebarRoute: (() => void) | null = null
   let offCloseRoute: (() => void) | null = null
   let offRenameRoute: (() => void) | null = null
   let offPaneInputRoute: (() => void) | null = null
@@ -331,7 +357,8 @@ export function apply(ctx: Context, config: ConfigType) {
           const r = req as Req
           const agent = new URL(r.url ?? '/', 'http://x').searchParams.get('agent')
           if (agent) {
-            paneId = getBindingRegistry().get(agent)?.pane_id ?? null
+            const b = getBindingRegistry().get(agent)
+            paneId = b && isSharedBinding(b) ? b.pane_id : null
             if (!paneId) {
               // registry 未命中（进程重启/插件重载后内存清空，或 bind 尚在途）：
               // 从 herdr 中查找带本会话内部标记（tokens.dsh_session = agent）的 pane 兜底
@@ -361,7 +388,7 @@ export function apply(ctx: Context, config: ConfigType) {
           if (paneId) {
             // 1) 绑定 registry 反查（pane_id → session_id；O(n)，绑定数很小）
             for (const [sid, b] of getBindingRegistry()) {
-              if (b.pane_id === paneId) {
+              if (isSharedBinding(b) && b.pane_id === paneId) {
                 sessionId = sid
                 break
               }
@@ -395,6 +422,46 @@ export function apply(ctx: Context, config: ConfigType) {
           }
           const server = await startHerdrServer(socketPath, { session: resolveSession(config) ?? null })
           res.end(JSON.stringify({ ok: server.running, server }))
+        } catch (e) {
+          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+        }
+      },
+    })
+    // 侧栏终端：POST /herdr-open-sidebar {agent: sessionId, mode?: 'new'|'shared', herdr_session?, workspace_id?, new_tab?}
+    // 面板按钮调用＝用户主动操作 → 以用户权限（danger-full-access）启动，等同自己开终端
+    offOpenSidebarRoute = webServer.register({
+      kind: 'exact',
+      path: '/herdr-open-sidebar',
+      handler: async (req: unknown, res: Res) => {
+        if (!guard(res, req, 'POST')) return
+        let parsed: Record<string, unknown>
+        try {
+          parsed = (await readJsonBody(req)) as Record<string, unknown>
+        } catch {
+          reject(res, 400, 'invalid JSON body')
+          return
+        }
+        const sessionId = typeof parsed.agent === 'string' ? parsed.agent : ''
+        if (!sessionId) {
+          reject(res, 400, 'agent (session id) must be a non-empty string')
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        try {
+          const agents = (ctx as unknown as { get(name: string): unknown }).get('agents') as { get(id: string): { id: string; session?: unknown } | undefined } | undefined
+          const agent = agents?.get(sessionId)
+          if (!agent) {
+            res.end(JSON.stringify({ ok: false, error: 'session is not active; send a message first or reopen it' }))
+            return
+          }
+          const result = await launchSidebarHerdr(ctx, agent, config, {
+            mode: parsed.mode === 'shared' || parsed.mode === 'new' ? parsed.mode : undefined,
+            herdrSession: typeof parsed.herdr_session === 'string' ? parsed.herdr_session : null,
+            workspaceId: typeof parsed.workspace_id === 'string' ? parsed.workspace_id : null,
+            newTab: parsed.new_tab === true,
+            userInitiated: true,
+          })
+          res.end(JSON.stringify({ ok: true, ...result }))
         } catch (e) {
           res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }))
         }
@@ -850,6 +917,7 @@ export function apply(ctx: Context, config: ConfigType) {
       offBindingRoute?.()
       offPaneSessionRoute?.()
       offStartRoute?.()
+      offOpenSidebarRoute?.()
       offCloseRoute?.()
       offRenameRoute?.()
       offPaneInputRoute?.()

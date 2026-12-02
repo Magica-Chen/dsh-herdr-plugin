@@ -1,7 +1,8 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '../json-value.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerLayoutApply(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -18,9 +19,10 @@ export function registerLayoutApply(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: 'layout applied: ' + JSON.stringify(value).slice(0, 200) }],
     },
     presentCall: () => ({ card: 'generic', title: 'Apply layout' } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
-        return (await ctx.herdr.layoutApply({ root: args.root, workspace_id: args.workspace_id, tab_label: args.tab_label })) as JsonValue
+        return (await herdr.layoutApply({ root: args.root, workspace_id: args.workspace_id, tab_label: args.tab_label })) as JsonValue
       } catch (err) {
         toToolError(err)
       }

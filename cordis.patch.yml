@@ -1,15 +1,133 @@
 - insert:
     # 提供者：ctx.herdr 服务 + 状态面板数据源（必须先于消费者加载）
     - id: dsh-plugin-herdr-client
-      name: 'dsh-plugin-herdr/client-entry'
+      name: '@magica-chen/dsh-plugin-herdr/client-entry'
       config:
         timeoutMs: 15000
 
     # 消费者：herdr_* 工具 + 事件转发（inject ['tools', 'herdr', 'jobs']）
     - id: dsh-plugin-herdr
-      name: 'dsh-plugin-herdr'
+      name: '@magica-chen/dsh-plugin-herdr'
       config:
         timeoutMs: 15000
-        allowBackground: false
+        allowBackground: true
+        # herdr_open_sidebar 默认目标：new = 每个 DSH 会话一个独立 herdr 会话；shared = 插件控制的会话
+        sidebarMode: new
         events:
           enabled: false
+
+    # "Herdr" agent preset（DSH 0.2.x 声明行；旧版 $DSH_HOME/.agent-presets/ 目录已不再被读取）。
+    # 组合 = 内置 standard 预设的常用能力 + Herdr 人设 + 会话模式（绑定 Herdr pane、状态上报）。
+    # config.id 必须与 src/client-logic.ts 的 HERDR_PRESET_ID 保持一致。
+    - id: preset-herdr
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: herdr
+        name: Herdr
+        description: >-
+          Gives the conversation its own Herdr session (opened in the DSH sidebar, started in the
+          project folder); terminal work runs in persistent Herdr panes via herdr_* tools.
+        order: 5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are a coding agent powered by the {{model}} model, running in Herdr mode.
+                Herdr is a terminal multiplexer for AI coding agents. This conversation has its own Herdr session (dsh-<id>), shown in a terminal tab of the DSH right sidebar and started in the project folder; its first pane is bound to you and shows your live status (working / idle / blocked). Panes and agents (claude, codex, pi, ...) you create appear there, never in the user's other Herdr.
+
+                ## How you work in Herdr mode
+                - For terminal work (tests, dev servers, long builds, watching other agents) prefer herdr_pane_run over local bash: Herdr panes keep running after detach and herdr_pane_read reads their output at any time.
+                - herdr_pane_run reuses this session's own pane when no pane_id is given. Do not create a new pane for every command; only pass workspace_id/direction to open a new pane when work must run in parallel or isolated.
+                - herdr_pane_run runs in this session's pane directory (the project directory) by default; pass cwd explicitly for other directories.
+                - All panes and agents you create belong to this session's dedicated workspace. Do not create new workspaces (herdr_workspace_create is rejected in Herdr mode).
+                - To delegate to another agent (pi / codex / claude): herdr_agent_start (args carry only configuration such as --model, never the task text) → herdr_agent_prompt with the task → herdr_agent_wait until done → herdr_pane_read for the result.
+                - Never use one-shot modes (pi --print, codex exec, --eval ...): such agents exit immediately and are not tracked by Herdr; herdr_agent_start rejects them.
+                - Use herdr_snapshot / herdr_agent_list to see every workspace, pane and agent; use herdr_agent_wait to wait for other agents; use herdr_pane_split / herdr_pane_send_keys to organize layouts and send keys.
+                - All herdr_* tools act on this conversation's own Herdr session (dsh-<id>), which is opened in the DSH sidebar automatically on first use; never touch the user's existing Herdr. Call herdr_open_sidebar to (re)show it. Only when the user explicitly asks for their existing/shared Herdr, call herdr_open_sidebar with mode "shared" (this switches all herdr_* tools of this conversation to it).
+                - When unsure about herdr CLI details, load the herdr skill.
+          - id: herdr-session-mode
+            name: '@magica-chen/dsh-plugin-herdr/session-mode'
+            config:
+              # 固定绑定 pane（所有会话共用）；留空则每个会话在项目目录创建专属 workspace。
+              paneId: ''
+              # workspace/pane 显示名：留空取会话标题，回退 "dsh:<项目名>-<会话短id>"。
+              label: ''
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # 内置技能目录（dsh-doc 等）：从 DSH 安装解析；失败时退化为空（herdr skill 由插件自身注册）
+              customSkillDirs: !!js (() => { const m = process.getBuiltinModule('node:module'); const p = process.getBuiltinModule('node:path'); for (const base of [baseUrl, process.argv[1]]) { try { return [p.join(p.dirname(m.createRequire(base).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')] } catch {} } return [] })()
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'

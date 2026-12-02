@@ -2,6 +2,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireNonEmpty, toToolError } from './shared.ts'
 import { assertLabelLength } from './workspace-rename.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneRename(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -23,13 +24,14 @@ export function registerPaneRename(ctx: Context) {
       render: () => [{ type: 'text', text: 'pane renamed' }],
     },
     presentCall: (args) => ({ card: 'generic', title: 'Rename pane ' + args.pane_id, rawInput: args.pane_id } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.pane_id, 'pane_id')
         // label 可空：null/空白 → null 清除名称（传输层 --clear）；非空时同样 ≤64 校验
         const label = args.label == null || args.label.trim() === '' ? null : args.label
         if (label != null) assertLabelLength(label)
-        await ctx.herdr.paneRename(args.pane_id, label)
+        await herdr.paneRename(args.pane_id, label)
         return { ok: true }
       } catch (err) {
         toToolError(err)

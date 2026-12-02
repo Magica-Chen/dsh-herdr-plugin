@@ -3,11 +3,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AgentStatus, WaitAgentResult } from '../client/index.ts'
 import { startWaitJob } from '../jobs.ts'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 const STATUSES = ['idle', 'working', 'blocked', 'done', 'unknown']
 
-export function renderWaitResult(value: WaitAgentResult): string {
+export function renderWaitResult(value: WaitAgentResult | { kind: 'background'; jobId: string }): string {
   switch (value.kind) {
+    case 'background':
+      return `started background job ${value.jobId}`
     case 'completed':
       return `agent ${value.agent ?? value.pane_id ?? ''} reached ${value.status} (waited ${value.waited_ms}ms)`
     case 'timeout':
@@ -88,10 +91,11 @@ export function registerAgentWait(ctx: Context, opts: AgentWaitToolOptions) {
           },
         ],
       },
-      render: (_args, value) => [{ type: 'text', text: renderWaitResult(value as WaitAgentResult) }],
+      render: (_args, value) => [{ type: 'text', text: renderWaitResult(value as WaitAgentResult | { kind: 'background'; jobId: string }) }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Wait for ${args.target}`, rawInput: args.until } as const),
     async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.target, 'target')
         const until = args.until as AgentStatus[] | undefined
@@ -105,14 +109,14 @@ export function registerAgentWait(ctx: Context, opts: AgentWaitToolOptions) {
         }
         if (args.run_in_background && opts.allowBackground) {
           const jobId = startWaitJob<WaitAgentResult>(ctx, {
-            owner: exec.agent,
+            owner: exec.agent?.id,
             label: `herdr wait ${request.target} until ${request.until.join('/')}`,
-            wait: signal => ctx.herdr.waitAgent(request, signal),
+            wait: signal => herdr.waitAgent(request, signal),
             render: renderWaitResult,
           })
-          return { kind: 'background' as const, jobId }
+          return { kind: 'background' as const, jobId: String(jobId) }
         }
-        return await ctx.herdr.waitAgent(request, exec.signal)
+        return await herdr.waitAgent(request, exec.signal)
       } catch (err) {
         toToolError(err)
       }

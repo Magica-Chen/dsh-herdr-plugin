@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneRead(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -29,10 +30,11 @@ export function registerPaneRead(ctx: Context) {
       },
     },
     presentCall: (args) => ({ card: 'generic', title: `Read pane ${args.pane_id}`, kind: 'read' } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.pane_id, 'pane_id')
-        const { text } = await ctx.herdr.paneRead({ pane_id: args.pane_id, source: args.source, lines: args.lines })
+        const { text } = await herdr.paneRead({ pane_id: args.pane_id, source: args.source, lines: args.lines })
         return { pane_id: args.pane_id, text }
       } catch (err) {
         toToolError(err)

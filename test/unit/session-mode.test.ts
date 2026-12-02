@@ -127,7 +127,7 @@ test('session-mode: request → working, turn-stopping → idle, keyed per agent
   // 每个 agent 独立专属 workspace（无跨会话共享）
   assert.equal(calls.wsCreates.length, 2)
 
-  const resolved = await ctx.waterfall({} as any, 'agent/request', { agent: { id: 'sess-A' } }, () => 'cfg')
+  const resolved = await ctx.waterfall({} as any, 'agent/pre-step', { agent: { id: 'sess-A' } }, () => 'cfg')
   assert.equal(resolved, 'cfg', 'waterfall chain passes through next()')
   await ctx.serial({} as any, 'agent/turn-stopping', { agent: { id: 'sess-A' } })
 
@@ -165,7 +165,7 @@ test('session-mode: bind failure degrades silently (no pane, no crash)', async (
   await flush()
   assert.equal(calls.reports.length, 0, 'no report without a bound pane')
   // 事件链仍工作：request 不抛错
-  const resolved = await ctx.waterfall({} as any, 'agent/request', { agent: { id: 'sess-A' } }, () => 'cfg')
+  const resolved = await ctx.waterfall({} as any, 'agent/pre-step', { agent: { id: 'sess-A' } }, () => 'cfg')
   assert.equal(resolved, 'cfg')
   void ctx.fiber.dispose()
 })
@@ -258,7 +258,7 @@ test('CA-013: dispose before bind completes leaves no pane or registry entry', a
   assert.equal(registry.has('sess-race'), false, 'no registry entry for disposed agent')
   assert.equal(calls.reports.length, 0, 'no idle report for a disposed agent')
   // 事件链不受影响
-  const resolved = await ctx.waterfall({} as any, 'agent/request', { agent: { id: 'sess-race' } }, () => 'cfg')
+  const resolved = await ctx.waterfall({} as any, 'agent/pre-step', { agent: { id: 'sess-race' } }, () => 'cfg')
   assert.equal(resolved, 'cfg')
   void ctx.fiber.dispose()
 })
@@ -357,9 +357,9 @@ test('fix: reuses pane already marked with dsh_session token (registry lost afte
   void ctx.fiber.dispose()
 })
 
-test('fix: agent/request fallback binds when agent/created never fired (preset switch)', async () => {
+test('fix: agent/pre-step fallback binds when agent/created never fired (preset switch)', async () => {
   const { ctx, calls } = makeHarness()
-  const resolved = await ctx.waterfall({} as any, 'agent/request', { agent: { id: 'sess-A' } }, () => 'cfg')
+  const resolved = await ctx.waterfall({} as any, 'agent/pre-step', { agent: { id: 'sess-A' } }, () => 'cfg')
   assert.equal(resolved, 'cfg', 'waterfall chain unaffected by fallback bind')
   await flush()
   assert.equal(calls.wsCreates.length, 1, 'fallback bind creates workspace on first request')
@@ -374,7 +374,7 @@ test('fix: request fallback is idempotent for an already-bound agent', async () 
   ctx.emit({} as any, 'agent/created', { agent: { id: 'sess-A' } })
   await flush()
   const before = calls.wsCreates.length
-  await ctx.waterfall({} as any, 'agent/request', { agent: { id: 'sess-A' } }, () => 'cfg')
+  await ctx.waterfall({} as any, 'agent/pre-step', { agent: { id: 'sess-A' } }, () => 'cfg')
   await flush()
   assert.equal(calls.wsCreates.length, before, 'no second bind for already-bound agent')
   void ctx.fiber.dispose()
@@ -382,7 +382,7 @@ test('fix: request fallback is idempotent for an already-bound agent', async () 
 
 test('fix: request fallback passes session cwd to workspace create', async () => {
   const { ctx, calls } = makeHarness()
-  await ctx.waterfall({} as any, 'agent/request', {
+  await ctx.waterfall({} as any, 'agent/pre-step', {
     agent: { id: 'sess-A', session: { header: { cwd: '/proj' } } },
   }, () => 'cfg')
   await flush()
@@ -476,4 +476,47 @@ test('session-mode: reuse of a marked pane corrects the label when the title is 
   assert.deepEqual(calls.wsRenames, [{ workspace_id: 'w9', label: '开启一个 pi Agent 检查当前系统' }], '复用 pane 补正 workspace 显示名')
   assert.deepEqual(calls.renames, [{ pane_id: 'w9:p2', label: '开启一个 pi Agent 检查当前系统' }], '复用 pane 补正 pane 显示名')
   void ctx.fiber.dispose()
+})
+test('session-mode: dedicated sidebar route binds inside that herdr session and never touches the shared one', async () => {
+  const { setRouteResolver, setRoute, getRoutes } = await import('../../src/herdr-routing.ts')
+  const { getBoundPaneIds } = await import('../../src/binding-registry.ts')
+  getRoutes().clear()
+  const { ctx, calls } = makeHarness()
+  const dCalls = { metadata: [] as Call[], renames: [] as Call[], reports: [] as Call[], creates: 0, clears: [] as Call[], closes: 0 }
+  const dedicated = {
+    snapshot: async () => ({ focused_pane_id: 'w1:p1', panes: [{ pane_id: 'w1:p1', workspace_id: 'w1' }] }),
+    reportMetadata: async (req: Call) => { dCalls.metadata.push(req) },
+    paneRename: async (pane_id: string, label: string) => { dCalls.renames.push({ pane_id, label }) },
+    reportAgent: async (req: Call) => { dCalls.reports.push(req) },
+    workspaceCreate: async () => { dCalls.creates += 1; return { workspace_id: 'x' } },
+    clearAgentAuthority: async (req: Call) => { dCalls.clears.push(req) },
+    paneClose: async () => { dCalls.closes += 1 },
+    workspaceClose: async () => { dCalls.closes += 1 },
+  }
+  ;(ctx.herdr as unknown as { withSocket: unknown }).withSocket = () => dedicated
+  setRouteResolver(async id => {
+    const r = { session: 'dsh-' + id, socketPath: '/tmp/' + id + '.sock' }
+    setRoute(id, r)
+    return r
+  })
+  try {
+    ctx.emit({} as any, 'agent/created', { agent: { id: 'sess-D', session: { header: { cwd: '/proj/app' } } } })
+    await flush(); await flush()
+    assert.equal(calls.wsCreates.length, 0, 'no workspace in the shared herdr')
+    assert.equal(calls.snapshots, 0, 'shared herdr not queried')
+    assert.equal(dCalls.creates, 0, 'dedicated session reuses its seeded project workspace')
+    assert.deepEqual(dCalls.metadata[0]?.tokens, { dsh_session: 'sess-D' })
+    assert.equal(dCalls.reports[0]?.pane_id, 'w1:p1')
+    const b = getBindingRegistry().get('sess-D')
+    assert.equal(b?.herdr_session, 'dsh-sess-D')
+    assert.ok(!getBoundPaneIds().includes('w1:p1'), 'dedicated panes excluded from shared-side guards')
+    ctx.emit({} as any, 'agent/disposed', { agent: { id: 'sess-D' } })
+    await flush()
+    assert.equal(dCalls.closes, 0, 'dedicated session panes are not closed on dispose')
+    assert.equal(dCalls.clears.length, 1, 'authority released')
+  } finally {
+    setRouteResolver(null)
+    getRoutes().clear()
+    void ctx.fiber.dispose()
+  }
 })

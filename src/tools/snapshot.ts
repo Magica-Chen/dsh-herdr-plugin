@@ -1,8 +1,9 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '../json-value.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { HerdrSnapshot } from '../client/index.ts'
 import { toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 /** 摘要渲染（纯函数；规范值本身是完整 snapshot JSON）。 */
 export function renderSnapshotSummary(snapshot: HerdrSnapshot): string {
@@ -36,10 +37,11 @@ export function registerSnapshot(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: renderSnapshotSummary(value as unknown as HerdrSnapshot) }],
     },
     presentCall: () => ({ card: 'generic', title: 'Herdr snapshot', kind: 'other' } as const),
-    async execute() {
+    async execute(_args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         // CA-003：明确声明意图的 JSON 强转（替换语义错误的 as never）
-        return (await ctx.herdr.snapshot()) as unknown as JsonValue
+        return (await herdr.snapshot()) as unknown as JsonValue
       } catch (err) {
         toToolError(err)
       }

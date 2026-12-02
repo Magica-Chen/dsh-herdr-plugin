@@ -1,9 +1,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import type { RunCommandResult } from '../client/index.ts'
-import { getBindingRegistry } from '../binding-registry.ts'
 import { startWaitJob } from '../jobs.ts'
 import { requireNonEmpty, requireRatio, toToolError } from './shared.ts'
+import { boundPaneFor, herdrFor, isRoutedAway } from '../herdr-routing.ts'
+import { pickRoutedPane } from './agent-start.ts'
 
 export function renderRunResult(args: { command: string }, value: RunCommandResult): string {
   if (value.kind === 'background') return `started background job ${value.jobId}`
@@ -86,6 +87,7 @@ export function registerPaneRun(ctx: Context, opts: PaneRunToolOptions) {
       return { card: 'terminal', output: text } as const
     },
     async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.command, 'command')
         if (args.ratio != null) requireRatio(args.ratio, 'ratio')
@@ -94,10 +96,10 @@ export function registerPaneRun(ctx: Context, opts: PaneRunToolOptions) {
         // （新建意图）时以绑定 pane 为 split target——新 pane 落在本会话专属
         // workspace、cwd 继承项目目录。无绑定（非 herdr 会话）保持原行为。
         let paneId = args.pane_id
-        const bound = exec.agent ? getBindingRegistry().get(exec.agent.id) : undefined
+        const bound = boundPaneFor(exec.agent?.id)
         if (!paneId && bound) {
           if (args.direction || args.workspace_id) {
-            const { pane_id } = await ctx.herdr.paneSplit({
+            const { pane_id } = await herdr.paneSplit({
               pane_id: bound.pane_id,
               direction: args.direction ?? 'right',
               ratio: args.ratio,
@@ -109,6 +111,10 @@ export function registerPaneRun(ctx: Context, opts: PaneRunToolOptions) {
           } else {
             paneId = bound.pane_id
           }
+        }
+        // 侧栏专属会话无绑定 pane：未指定位置时复用聚焦的空闲 pane（无 agent），避免每次都新建 split
+        if (!paneId && !args.direction && !args.workspace_id && isRoutedAway(exec.agent?.id)) {
+          paneId = await pickRoutedPane(herdr)
         }
         const request = {
           command: args.command,
@@ -122,14 +128,14 @@ export function registerPaneRun(ctx: Context, opts: PaneRunToolOptions) {
         }
         if (args.run_in_background && opts.allowBackground) {
           const jobId = startWaitJob<RunCommandResult>(ctx, {
-            owner: exec.agent,
+            owner: exec.agent?.id,
             label: `herdr run: ${args.command}`,
-            wait: signal => ctx.herdr.runCommand(request, signal),
+            wait: signal => herdr.runCommand(request, signal),
             render: result => renderRunResult(args as { command: string }, result),
           })
-          return { kind: 'background' as const, jobId }
+          return { kind: 'background' as const, jobId: String(jobId) }
         }
-        return await ctx.herdr.runCommand(request, exec.signal)
+        return await herdr.runCommand(request, exec.signal)
       } catch (err) {
         toToolError(err)
       }

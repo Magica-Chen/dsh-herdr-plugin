@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireRatio, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneSplit(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -23,10 +24,11 @@ export function registerPaneSplit(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: `new pane ${(value as { pane_id: string }).pane_id}` }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Split pane ${args.direction}`, rawInput: args.pane_id ?? 'focused' } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         if (args.ratio != null) requireRatio(args.ratio, 'ratio')
-        return await ctx.herdr.paneSplit({ pane_id: args.pane_id, direction: args.direction, ratio: args.ratio, cwd: args.cwd })
+        return await herdr.paneSplit({ pane_id: args.pane_id, direction: args.direction, ratio: args.ratio, cwd: args.cwd })
       } catch (err) {
         toToolError(err)
       }

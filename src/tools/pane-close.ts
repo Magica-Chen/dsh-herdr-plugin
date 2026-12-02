@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneClose(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -20,10 +21,11 @@ export function registerPaneClose(ctx: Context) {
       render: () => [{ type: 'text', text: 'closed pane' }],
     },
     presentCall: (args) => ({ card: 'generic', title: 'Close pane ' + args.pane_id, rawInput: args.pane_id } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.pane_id, 'pane_id')
-        await ctx.herdr.paneClose(args.pane_id)
+        await herdr.paneClose(args.pane_id)
         return { ok: true }
       } catch (err) {
         toToolError(err)

@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerWorkspaceClose(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -25,17 +26,18 @@ export function registerWorkspaceClose(ctx: Context) {
       title: 'Close workspace ' + args.workspace_id + ' (destructive)',
       rawInput: args.workspace_id,
     } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         // 关闭前统计该 workspace 的 pane 数（展示用）；快照失败不阻塞关闭
         let closedPanes = 0
         try {
-          const snap = await ctx.herdr.snapshot()
+          const snap = await herdr.snapshot()
           closedPanes = snap.panes.filter(p => p.workspace_id === args.workspace_id).length
         } catch {
           // 拿不到快照则关闭仍继续（closed_panes 置 0）
         }
-        await ctx.herdr.workspaceClose(args.workspace_id)
+        await herdr.workspaceClose(args.workspace_id)
         return { ok: true, closed_panes: closedPanes }
       } catch (err) {
         toToolError(err)

@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneSendKeys(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -17,11 +18,12 @@ export function registerPaneSendKeys(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: (value as { sent: boolean }).sent ? 'keys sent' : 'failed' }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Send keys to ${args.pane_id}`, rawInput: args.keys } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.pane_id, 'pane_id')
         if (!Array.isArray(args.keys) || args.keys.length === 0) throw new Error('keys must be a non-empty array')
-        await ctx.herdr.paneSendKeys({ pane_id: args.pane_id, keys: args.keys })
+        await herdr.paneSendKeys({ pane_id: args.pane_id, keys: args.keys })
         return { sent: true }
       } catch (err) {
         toToolError(err)

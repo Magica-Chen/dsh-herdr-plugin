@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import type { PaneReportState } from './client/index.ts'
+import type { HerdrClient, PaneReportState } from './client/index.ts'
+import { getRoute, herdrFor } from './herdr-routing.ts'
 import {
   displayLabel,
   getBindingRegistry,
@@ -9,7 +10,7 @@ import {
 } from './binding-registry.ts'
 import { createLogger, createRateLimiter, errText } from './log.ts'
 // 加载 dsh-agent 对 Cordis Events 的声明合并（agent/created、agent/disposed、
-// agent/request、agent/turn-stopping 带 agent 载体与 payload.agent）
+// agent/pre-step、agent/turn-stopping 带 agent 载体与 payload.agent）
 import type {} from '@deepseek-ai/dsh-agent'
 
 // session/event（Scoped<Session>）事件声明：会话事件经 session 载体按 scope 投递，
@@ -58,7 +59,7 @@ export const inject = ['herdr']
  *
  * agent preset 是 standing mount：组合内插件在进程内只有一份实例，服务于所有
  * 加入 herdr preset 的 agent（会话）——因此必须按 agent 区分状态：
- * - dsh-agent 的事件（agent/created、agent/request、agent/turn-stopping、
+ * - dsh-agent 的事件（agent/created、agent/pre-step、agent/turn-stopping、
  *   agent/disposed）经 scope 载体投递，payload 恒带 `agent`（id === session id）；
  * - 本插件以 `Map<agentId, 绑定>` 维护每个会话的 pane。
  *
@@ -83,6 +84,10 @@ export function apply(ctx: Context, config: Config) {
     created: boolean
     /** 专属 workspace（created=true 时存在；会话结束随 pane 一并关闭）。 */
     workspaceId?: string
+    /** 绑定所在 herdr 会话的客户端（专属侧栏会话或共享会话）。 */
+    client: HerdrClient
+    /** 专属侧栏 herdr 会话名；undefined = 共享会话。 */
+    herdrSession?: string | null
   }
   // agent id（= session id）→ 绑定 pane
   const bindings = new Map<string, Binding>()
@@ -97,7 +102,7 @@ export function apply(ctx: Context, config: Config) {
   const report = (agentId: string, state: PaneReportState, message?: string) => {
     const binding = bindings.get(agentId)
     if (!binding) return
-    void ctx.herdr
+    void binding.client
       .reportAgent({ pane_id: binding.paneId, source, agent: agentName, state, message })
       .catch(err => {
         rateLimited('report-agent', () => logger.warn('report-agent failed for %s: %s', binding.paneId, errText(err)))
@@ -112,11 +117,11 @@ export function apply(ctx: Context, config: Config) {
   const cleanupPane = (binding: Binding): Promise<void> => {
     const action = binding.created
       ? (binding.workspaceId
-          ? ctx.herdr.workspaceClose(binding.workspaceId).catch(() =>
+          ? binding.client.workspaceClose(binding.workspaceId).catch(() =>
               // workspace 关闭失败（已不存在等）可忽略；兜底只关绑定 pane
-              ctx.herdr.paneClose(binding.paneId).catch(() => {}))
-          : ctx.herdr.paneClose(binding.paneId).catch(() => {}))
-      : ctx.herdr.clearAgentAuthority({ pane_id: binding.paneId, source, agent: agentName }).catch(() => {})
+              binding.client.paneClose(binding.paneId).catch(() => {}))
+          : binding.client.paneClose(binding.paneId).catch(() => {}))
+      : binding.client.clearAgentAuthority({ pane_id: binding.paneId, source, agent: agentName }).catch(() => {})
     const tracked = Promise.resolve(action)
     pendingCleanups.add(tracked)
     void tracked.finally(() => pendingCleanups.delete(tracked))
@@ -147,9 +152,9 @@ export function apply(ctx: Context, config: Config) {
   /** 按显示名重命名绑定 workspace + pane（尽力而为，失败静默）。 */
   const renameBound = (binding: Binding, label: string): void => {
     if (binding.workspaceId) {
-      void ctx.herdr.workspaceRename(binding.workspaceId, label).catch(() => {})
+      void binding.client.workspaceRename(binding.workspaceId, label).catch(() => {})
     }
-    void ctx.herdr.paneRename(binding.paneId, label).catch(() => {})
+    void binding.client.paneRename(binding.paneId, label).catch(() => {})
   }
 
   /**
@@ -172,7 +177,7 @@ export function apply(ctx: Context, config: Config) {
     if (pending.has(agentId)) return null
     const fixed = (config.paneId ?? '').trim()
     if (fixed) {
-      const b: Binding = { paneId: fixed, created: false }
+      const b: Binding = { paneId: fixed, created: false, client: ctx.herdr }
       bindings.set(agentId, b)
       registry.set(agentId, { pane_id: fixed, created: false })
       return b
@@ -180,30 +185,49 @@ export function apply(ctx: Context, config: Config) {
     pending.add(agentId)
     let created: Binding | null = null
     try {
-      const snap = await ctx.herdr.snapshot()
+      // 默认：本会话专属 herdr 会话（dsh-<id>，侧栏）——绝不在用户已有的 herdr 里建 workspace；
+      // 仅当会话显式选择 shared（或配置 sidebarMode: shared）时才走共享会话
+      const client = await herdrFor(ctx, agentId)
+      const route = getRoute(agentId)
+      const dedicated = !!route && !route.shared
+      const snap = await client.snapshot()
       const sessionCwd = (session as { header?: { cwd?: string } } | undefined)?.header?.cwd
       const label = resolveLabel(sessionCwd, agentId, session)
-      // 复用：herdr 中已存在带本会话 tokens 标记的 pane（registry 清空/重启后的恢复）
-      const existing = (snap.panes ?? []).find(p => sessionIdFromTokens(p.tokens) === agentId)
-      if (existing) {
+      const marked = (snap.panes ?? []).find(p => sessionIdFromTokens(p.tokens) === agentId)
+      if (dedicated) {
+        // 专属会话已在项目目录预建 workspace：绑定其聚焦 pane（或已标记 pane），不另建、不随会话关闭
+        const paneId = marked?.pane_id ?? snap.focused_pane_id ?? snap.panes?.[0]?.pane_id
+        if (!paneId) {
+          logger.warn('no pane in dedicated herdr session for agent %s', agentId)
+          return null
+        }
+        const pane = (snap.panes ?? []).find(p => p.pane_id === paneId)
+        created = { paneId, created: false, workspaceId: pane?.workspace_id, client, herdrSession: route!.session }
+        if (!marked) {
+          await client.reportMetadata({ pane_id: paneId, source, agent: agentName, tokens: sessionToken(agentId), ttl_ms: null }).catch(() => {})
+        }
+        await client.paneRename(paneId, label).catch(() => {})
+        logger.info('agent %s bound to pane %s in dedicated herdr session %s', agentId, paneId, route!.session ?? 'default')
+      } else if (marked) {
+        const existing = marked
         // 复用标记 pane（此前会话遗留/registry 清空后的恢复）；本会话负责其生命周期
-        created = { paneId: existing.pane_id, created: true, workspaceId: existing.workspace_id }
+        created = { paneId: existing.pane_id, created: true, workspaceId: existing.workspace_id, client }
         // 会话标题已可用 → 补正显示名（bind 时标题尚未生成的场景由 session/event 兜底）
         if (sessionTitleOf(session)) renameBound(created, label)
         logger.info('agent %s reused marked pane %s', agentId, existing.pane_id)
       } else {
         // 专属 workspace：项目目录（会话 cwd）创建 root pane 即绑定 pane；
         // label 用显示名（会话标题，无标题回退 "dsh:<项目名>-<会话短id>"，config.label 非空时自定义覆盖）
-        const ws = await ctx.herdr.workspaceCreate({
+        const ws = await client.workspaceCreate({
           label,
           cwd: sessionCwd ?? config.cwd,
         })
         if (ws.pane_id) {
-          created = { paneId: ws.pane_id, created: true, workspaceId: ws.workspace_id }
+          created = { paneId: ws.pane_id, created: true, workspaceId: ws.workspace_id, client }
           // 显示名（pane label）与内部标记（tokens）分离：
           // label = 会话标题/显示名（用户可见）；tokens.dsh_session = sessionId（复用用）
-          await ctx.herdr.paneRename(ws.pane_id, label).catch(() => {})
-          await ctx.herdr.reportMetadata({
+          await client.paneRename(ws.pane_id, label).catch(() => {})
+          await client.reportMetadata({
             pane_id: ws.pane_id,
             source,
             agent: agentName,
@@ -229,6 +253,7 @@ export function apply(ctx: Context, config: Config) {
         pane_id: created.paneId,
         created: created.created,
         ...(created.workspaceId ? { workspace_id: created.workspaceId } : {}),
+        ...(created.herdrSession !== undefined ? { herdr_session: created.herdrSession } : {}),
       })
       return created
     } catch (err) {
@@ -251,15 +276,17 @@ export function apply(ctx: Context, config: Config) {
     void bind(agentId, sessionOf(payload.agent)).then(binding => {
       if (binding) report(agentId, 'idle', 'herdr session ready')
     })
+    return undefined
   })
 
-  // agent/request（waterfall，必须 next()）→ working
+  // agent/pre-step（waterfall，必须 next()）→ working
+  // （旧版用的 agent/request 在 DSH 0.2.x 中已不存在，从不触发）
   // 兜底 bind：agent/created 可能从未在本 standing scope 触发——preset 切换
   // （agent-presets.recompose 只改 scope 父子关系、不重建 agent）与进程重启/
   // 插件重载（registry 内存清空）后，在第一个模型请求时补绑。bind 是异步
   // 网络调用，不阻塞瀑布链（fire-and-forget）。未绑定时的 working 上报推迟到
   // bind 完成（否则 report 因无 binding 丢弃）；若 turn 已结束则不覆盖 idle。
-  const offRequest = ctx.on('agent/request', async (payload: any, next: any) => {
+  const offRequest = ctx.on('agent/pre-step', async (payload: any, next: any) => {
     const agentId = payload.agent.id
     turnStopped.delete(agentId)
     if (!bindings.has(agentId) && !pending.has(agentId) && !disposedAgents.has(agentId)) {

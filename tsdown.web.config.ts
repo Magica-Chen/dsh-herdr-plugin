@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown'
 // Web 客户端 bundle：浏览器平台，JSX，外部化 react / dsh client 依赖
 // （运行时由 web shell 的 ClientModuleLoader 解析，见 dsh-client-modules）。
 // banner/footer 生成 __ModuleLoader__.load 注册包装（factory 单参 require，返回 exports）。
-const MODULE_LOADER_ID = 'dsh-plugin-herdr'
+const MODULE_LOADER_ID = '@magica-chen/dsh-plugin-herdr'
 
 export default defineConfig({
   entry: ['src/client.tsx'],

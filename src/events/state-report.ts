@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { PaneReportState, ReportMetadataRequest } from '../client/index.ts'
 import { createLogger, createRateLimiter, errText } from '../log.ts'
-// 加载 dsh-agent 对 Cordis Events 的声明合并（agent/request、agent/turn-stopping）
+// 加载 dsh-agent 对 Cordis Events 的声明合并（agent/pre-step、agent/status、agent/turn-stopping）
 import type {} from '@deepseek-ai/dsh-agent'
 // 加载 dsh-tools 对 Cordis Events 的声明合并（tools/pre-execute → blocked 可观测点）
 import type {} from '@deepseek-ai/dsh-tools'
@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-tools'
  * （HERDR_ENV=1，Herdr 注入 HERDR_PANE_ID）。不满足时注册空实现并打一行日志。
  *
  * 状态映射（CA-006 补全 blocked 可观测路径；report-agent 无 done 状态，done 映射 idle）：
- * - agent/request（模型请求开始）→ working
+ * - agent/pre-step（模型请求步骤开始）→ working；agent/status 非 running → idle
  * - tools/pre-execute 决策为 ask（等待审批）→ blocked；allowed → working（若可观测）
  * - agent/turn-stopping（回合结束边界）→ idle（“一轮完成”的 done 语义在 PaneAgentState
  *   中不可表达，按 §10.2 与 herdr 实测映射为 idle）
@@ -81,13 +81,20 @@ export function setupStateReporting(ctx: Context, opts: StateReportOptions): () 
   }
 
   const disposers: Array<() => void> = []
-  disposers.push(ctx.on('agent/request', async (payload, next) => {
-    // 记录当前模型名供 tokens 使用（AgentOptions.model）
-    const model = (payload.agent as { options?: { model?: string } }).options?.model
-    if (model) lastModel = model
+  // 注：旧版监听的 'agent/request' 在 DSH 0.2.x 中不存在（永不触发）。
+  // 改用 agent/pre-step（每个模型请求步骤前触发，携带 modelSelection）。
+  disposers.push(ctx.on('agent/pre-step', async (payload, next) => {
+    const model = payload.modelSelection?.model
+    if (model && model !== lastModel) {
+      lastModel = model
+      reportMetadata()
+    }
     report('working', 'model request in progress')
-    reportMetadata()
     return next()
+  }))
+  // agent/status：running ⇄ idle 兜底（取消 / 出错时 turn-stopping 可能不触发）
+  disposers.push(ctx.on('agent/status', payload => {
+    if (payload.status !== 'running') report('idle', 'agent idle')
   }))
   // CA-006：blocked 可观测点 —— 工具审批等待（pre-execute 决策 ask）
   disposers.push(ctx.on('tools/pre-execute', async (_exec, next) => {

@@ -1,7 +1,8 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '../json-value.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerAgentExplain(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -15,9 +16,10 @@ export function registerAgentExplain(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Explain ${args.target}`, kind: 'search' } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
-        return (await ctx.herdr.agentExplain({ target: args.target })) as JsonValue
+        return (await herdr.agentExplain({ target: args.target })) as JsonValue
       } catch (err) {
         toToolError(err)
       }

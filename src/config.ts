@@ -55,7 +55,15 @@ export interface Config {
   projectRoot?: string
   /** Pane 终端 Observer/Controller 流式会话配置；缺省由 resolveTerminalSessionConfig 物化默认值。 */
   terminalSession?: TerminalSessionConfig
+  /**
+   * 侧栏 Herdr 默认附着目标：
+   * - new：每个 DSH 会话一个独立的 herdr 命名会话（dsh-<id>），与你已有的 herdr 互不影响
+   * - shared：附着插件配置的（默认）herdr 会话，与已有终端里的 herdr 看到同一批 pane
+   */
+  sidebarMode?: SidebarMode
 }
+
+export type SidebarMode = 'new' | 'shared'
 
 /**
  * terminalSession 的默认配置。经 Phase 0 实测校准（docs/pane-terminal-session-probe.md）：
@@ -95,6 +103,8 @@ export const Config: Schema<Config> = Schema.object({
   // Pane 终端 Observer/Controller（design: pane-terminal-session-state-machine §6.2）
   // 默认值经 Phase 0 实测校准（docs/pane-terminal-session-probe.md）：裸/彩色满屏帧
   // 最坏约 19.6 B/cell，8/12 MiB 默认上限有 10+ 倍余量；硬上限 32/48 MiB 防内存攻击。
+  sidebarMode: Schema.union(['new', 'shared'] as const).default('new')
+    .description('Default target of herdr_open_sidebar: "new" = a separate herdr session per DSH session; "shared" = the herdr session the plugin controls.'),
   terminalSession: Schema.object({
     enabled: Schema.boolean().default(true),
     binPath: Schema.string(),

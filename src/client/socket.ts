@@ -92,6 +92,18 @@ export class SocketHerdrClient extends HerdrClient {
     super(ctx)
   }
 
+  /**
+   * 派生一个指向另一 herdr 会话 socket 的请求客户端（会话级路由用）。
+   * 每次请求独立连接、无共享状态，故以原型继承覆盖 options 即可；
+   * 不经 Service 构造（避免重复 provide 'herdr'）。订阅/事件仍归共享实例。
+   */
+  withSocket(socketPath: string): SocketHerdrClient {
+    if (socketPath === this.options.socketPath) return this
+    return Object.create(this, {
+      options: { value: { ...this.options, socketPath }, enumerable: false },
+    }) as SocketHerdrClient
+  }
+
   /** 订阅连接是否活跃（事件转发健康检查用）。 */
   get connected(): boolean {
     return this.subSock !== null && !this.closed

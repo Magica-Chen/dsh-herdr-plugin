@@ -1,7 +1,8 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '../json-value.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerPaneLayout(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -15,9 +16,10 @@ export function registerPaneLayout(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Pane layout ${args.pane_id ?? '(focused)'}` } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
-        return (await ctx.herdr.paneLayout({ pane_id: args.pane_id })) as JsonValue
+        return (await herdr.paneLayout({ pane_id: args.pane_id })) as JsonValue
       } catch (err) {
         toToolError(err)
       }

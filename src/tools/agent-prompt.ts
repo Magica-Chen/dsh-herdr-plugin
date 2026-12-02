@@ -2,6 +2,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentStatus, AgentPromptResult } from '../client/index.ts'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 const STATUSES = ['idle', 'working', 'blocked', 'done', 'unknown']
 
@@ -40,10 +41,11 @@ export function registerAgentPrompt(ctx: Context) {
     },
     presentCall: (args) => ({ card: 'generic', title: `Prompt ${args.target}`, rawInput: args.text } as const),
     async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.target, 'target')
         requireNonEmpty(args.text, 'text')
-        return await ctx.herdr.agentPrompt({
+        return await herdr.agentPrompt({
           target: args.target,
           text: args.text,
           wait: args.wait,

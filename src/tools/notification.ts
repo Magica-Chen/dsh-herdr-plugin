@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { herdrFor } from '../herdr-routing.ts'
 
 export function registerNotification(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -17,10 +18,11 @@ export function registerNotification(ctx: Context) {
       render: (_args, value) => [{ type: 'text', text: (value as { shown: boolean }).shown ? 'notification shown' : 'failed' }],
     },
     presentCall: (args) => ({ card: 'generic', title: `Notify: ${args.title}` } as const),
-    async execute(args) {
+    async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.title, 'title')
-        await ctx.herdr.showNotification({ title: args.title, body: args.body, position: args.position, sound: args.sound })
+        await herdr.showNotification({ title: args.title, body: args.body, position: args.position, sound: args.sound })
         return { shown: true }
       } catch (err) {
         toToolError(err)

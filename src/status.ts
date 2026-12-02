@@ -132,12 +132,13 @@ export type PingProbeFn = () => Promise<{ version: string; protocol: number } | 
 // ---------------------------------------------------------------------------
 
 /** spawn 函数形状（测试注入用）。 */
-export type SpawnFn = (cmd: string, args: string[], opts: { detached: boolean; stdio: 'ignore' }) => {
+export type SpawnFn = (cmd: string, args: string[], opts: { detached: boolean; stdio: 'ignore'; cwd?: string }) => {
   unref(): void
   on(event: 'error', listener: (err: Error) => void): unknown
 }
 
-let starting: Promise<HerdrServerInfo> | null = null
+/** socketPath → 进行中的启动（不同会话的 server 可并行启动）。 */
+const starting = new Map<string, Promise<HerdrServerInfo>>()
 
 /** ping 结果 → HerdrServerInfo（socket/session 由调用方解析配置提供）。 */
 export function serverInfoFromPing(
@@ -186,20 +187,23 @@ export async function probeHerdrInstallation(binPath = 'herdr', envPath = proces
  */
 export function startHerdrServer(
   socketPath: string,
-  opts: { binPath?: string; session?: string | null; timeoutMs?: number; spawnFn?: SpawnFn; probe?: PingProbeFn } = {},
+  opts: { binPath?: string; session?: string | null; cwd?: string; timeoutMs?: number; spawnFn?: SpawnFn; probe?: PingProbeFn } = {},
 ): Promise<HerdrServerInfo> {
-  if (starting) return starting
+  const inflight = starting.get(socketPath)
+  if (inflight) return inflight
   const binPath = opts.binPath ?? 'herdr'
   const spawnFn = opts.spawnFn ?? ((cmd, args, o) => spawn(cmd, args, o) as ReturnType<SpawnFn>)
   const probe = opts.probe ?? (() => socketPing(socketPath))
   const timeoutMs = opts.timeoutMs ?? 15000
   const session = opts.session ?? null
-  starting = (async () => {
+  const run = (async () => {
     const before = await probe()
     if (before) return serverInfoFromPing(before, socketPath, session, 'running')
     let child: ReturnType<SpawnFn>
     try {
-      child = spawnFn(binPath, ['server'], { detached: true, stdio: 'ignore' })
+      // 命名会话必须带 --session，否则会启动（或误判）默认会话的 server
+      // cwd：新 server 的首个 workspace/pane 起始目录（DSH 宿主进程 cwd 往往是 /）
+      child = spawnFn(binPath, herdrServerArgs(session), { detached: true, stdio: 'ignore', ...(opts.cwd ? { cwd: opts.cwd } : {}) })
     } catch (e) {
       throw new Error(`herdr server spawn failed: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -219,9 +223,15 @@ export function startHerdrServer(
       if (Date.now() >= deadline) return serverInfoFromPing(null, socketPath, session, 'not_running')
     }
   })().finally(() => {
-    starting = null
+    starting.delete(socketPath)
   })
-  return starting
+  starting.set(socketPath, run)
+  return run
+}
+
+/** `herdr [--session <name>] server` 参数（纯函数）。 */
+export function herdrServerArgs(session: string | null | undefined): string[] {
+  return session ? ['--session', session, 'server'] : ['server']
 }
 
 /** pane_id 自然排序（w8:p2 < w8:p10）：workspace 字典序 + pane 数字序。 */

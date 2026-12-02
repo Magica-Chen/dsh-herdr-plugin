@@ -12,7 +12,7 @@ import {
 } from '../client-logic.ts'
 import { t, useHerdrLang } from './i18n.ts'
 import { getPendingFocusPane, setPendingFocusPane } from './navigation.ts'
-import { useSelfPaneId } from './self-pane-store.ts'
+import { selfPaneStore, useSelfPaneId } from './self-pane-store.ts'
 import { HerdrServerBanner } from './server-banner.tsx'
 import { HerdrLogo } from './pane-list.tsx'
 import { fetchPaneOutputsDetailed, subscribeHerdrEvents, useHerdrStatus, useHerdrStart } from './store.ts'
@@ -279,6 +279,28 @@ export function HerdrPanesView() {
     }
   }, [refresh, showErr])
 
+  // 侧栏终端：在 DSH 右侧栏新开终端运行 herdr TUI（Agent 终端会自动出现在侧栏）
+  const [openingSidebar, setOpeningSidebar] = useState(false)
+  const openInSidebar = useCallback(async (mode: 'new' | 'shared') => {
+    const sid = selfPaneStore.getCurrentSessionId()
+    if (!sid) { showErr('no active session'); return }
+    setOpeningSidebar(true)
+    try {
+      const resp = await fetch('/herdr-open-sidebar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agent: sid, mode }),
+      })
+      const body = (await resp.json()) as { ok?: boolean; error?: string }
+      if (!body.ok) throw new Error(body.error ?? `herdr-open-sidebar HTTP ${resp.status}`)
+      refresh()
+    } catch (e) {
+      showErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setOpeningSidebar(false)
+    }
+  }, [refresh, showErr])
+
   const onClosePane = useCallback((paneId: string) => {
     void postClose(paneId)
   }, [postClose])
@@ -419,6 +441,8 @@ export function HerdrPanesView() {
               {t('view.layoutList')}
             </button>
           </span>
+          <Button variant="outline" size="sm" onClick={() => { void openInSidebar('new') }} disabled={openingSidebar} title={t('view.openSidebarHint')}>{t('view.openSidebar')}</Button>
+          <Button variant="outline" size="sm" onClick={() => { void openInSidebar('shared') }} disabled={openingSidebar} title={t('view.attachSidebarHint')}>{t('view.attachSidebar')}</Button>
           <Button variant="outline" size="sm" onClick={refresh}>{t('view.refresh')}</Button>
         </span>
       </div>

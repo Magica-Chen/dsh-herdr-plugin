@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
-import { getBindingRegistry } from '../binding-registry.ts'
 import { toToolError } from './shared.ts'
+import { boundPaneFor, herdrFor } from '../herdr-routing.ts'
 
 export function registerWorkspaceCreate(ctx: Context) {
   ctx.tools.register(defineTool({
@@ -29,16 +29,17 @@ export function registerWorkspaceCreate(ctx: Context) {
     },
     presentCall: (args) => ({ card: 'generic', title: 'Create workspace ' + ((args as any).label ?? '') } as const),
     async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         // herdr 模式：拒绝创建新 workspace（一个会话一个专属 workspace 的约束）
-        const bound = exec.agent ? getBindingRegistry().get(exec.agent.id) : undefined
+        const bound = boundPaneFor(exec.agent?.id)
         if (bound) {
           throw new Error(
             'this session already owns a dedicated workspace (pane ' + bound.pane_id +
             '); do not create another — split panes or start agents inside the session workspace instead',
           )
         }
-        return await ctx.herdr.workspaceCreate({ cwd: args.cwd, label: args.label })
+        return await herdr.workspaceCreate({ cwd: args.cwd, label: args.label })
       } catch (err) {
         toToolError(err)
       }

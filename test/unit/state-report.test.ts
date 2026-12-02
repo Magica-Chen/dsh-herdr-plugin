@@ -61,7 +61,7 @@ test('initial idle report on activation', async () => {
   assert.equal(clears.length, 1, 'cleanup should release authority')
 })
 
-test('agent/request maps to working (waterfall next is called)', async () => {
+test('agent/pre-step maps to working (waterfall next is called)', async () => {
   process.env.HERDR_ENV = '1'
   process.env.HERDR_PANE_ID = 'w1:p1'
   const { ctx, reports } = makeContext()
@@ -69,7 +69,7 @@ test('agent/request maps to working (waterfall next is called)', async () => {
   await new Promise(res => setImmediate(res))
   const payload = { agent: {} as never, turn: 1, step: 2, signal: new AbortController().signal }
   let nextCalled = false
-  await ctx.events.waterfall('agent/request' as never, payload, async () => { nextCalled = true; return {} })
+  await ctx.events.waterfall('agent/pre-step' as never, payload, async () => { nextCalled = true; return {} })
   await new Promise(res => setImmediate(res))
   const working = reports.filter(r => r.state === 'working')
   assert.equal(working.length, 1, 'should report working once')
@@ -110,17 +110,17 @@ test('CA-006: activation reports metadata with title, ttl_ms and model tokens', 
   cleanup()
 })
 
-test('CA-006: agent/request captures model into metadata tokens', async () => {
+test('CA-006: agent/pre-step captures model into metadata tokens', async () => {
   process.env.HERDR_ENV = '1'
   process.env.HERDR_PANE_ID = 'w1:p1'
   const { ctx, metadata } = makeContext()
   const cleanup = setupStateReporting(ctx, { reportState: true, source: 'dsh:test', metadataTtlMs: 100 })
   await new Promise(res => setImmediate(res))
   const payload = {
-    agent: { options: { model: 'claude-4' } } as never,
+    agent: {} as never, modelSelection: { provider: 'p', model: 'claude-4' },
     turn: 1, step: 1, signal: new AbortController().signal,
   }
-  await ctx.events.waterfall('agent/request' as never, payload, async () => ({}))
+  await ctx.events.waterfall('agent/pre-step' as never, payload, async () => ({}))
   await new Promise(res => setImmediate(res))
   const withTokens = metadata.filter(m => m.tokens !== undefined)
   assert.equal(withTokens.length, 1)

@@ -1,9 +1,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentInfo, AgentStartRequest } from '../client/index.ts'
-import { getBindingRegistry } from '../binding-registry.ts'
 import { HerdrError } from '../client/error.ts'
 import { requireNonEmpty, toToolError } from './shared.ts'
+import { boundPaneFor, herdrFor, isRoutedAway } from '../herdr-routing.ts'
+import type { HerdrClient } from '../client/index.ts'
 
 /**
  * 启动一个编码 agent（pi / codex / claude 等）并等待其就绪。
@@ -59,6 +60,7 @@ export function registerAgentStart(ctx: Context) {
     },
     presentCall: (args) => ({ card: 'generic', title: 'Agent start ' + (args as any).kind, rawInput: (args as any).kind } as const),
     async execute(args, exec) {
+      const herdr = await herdrFor(ctx, exec.agent?.id, exec.signal)
       try {
         requireNonEmpty(args.kind, 'kind')
         // 拒绝一次性执行模式：agent 跑完即退出，herdr 无法持续跟踪，面板无状态可显示
@@ -72,13 +74,17 @@ export function registerAgentStart(ctx: Context) {
         }
         let paneId = args.pane_id
         if (!paneId) {
-          const bound = exec.agent ? getBindingRegistry().get(exec.agent.id) : undefined
-          if (!bound) {
+          const bound = boundPaneFor(exec.agent?.id)
+          if (bound) {
+            // 以绑定 pane 为 target split：新 pane 落在本会话专属 workspace，cwd 继承项目目录
+            const { pane_id } = await herdr.paneSplit({ pane_id: bound.pane_id, direction: 'right' })
+            paneId = pane_id
+          } else if (isRoutedAway(exec.agent?.id)) {
+            // 路由到侧栏 herdr 会话：聚焦 pane 是空 shell 则直接用，否则在其右侧 split
+            paneId = await pickRoutedPane(herdr)
+          } else {
             throw new Error('no pane_id given and this session has no bound herdr pane; pass pane_id explicitly')
           }
-          // 以绑定 pane 为 target split：新 pane 落在本会话专属 workspace，cwd 继承项目目录
-          const { pane_id } = await ctx.herdr.paneSplit({ pane_id: bound.pane_id, direction: 'right' })
-          paneId = pane_id
         }
         if (args.timeout_ms != null && (args.timeout_ms <= 3000 || args.timeout_ms > 300000)) {
           throw new Error('timeout_ms must be > 3000 and <= 300000')
@@ -86,7 +92,7 @@ export function registerAgentStart(ctx: Context) {
         // name 缺省：自动生成 <kind>-<n>（统计已有同名 agent 数保证唯一）
         let name = args.name
         if (!name) {
-          const snap = await ctx.herdr.snapshot()
+          const snap = await herdr.snapshot()
           const live = (snap.agents ?? [])
             .map(a => a.agent)
             .filter((x): x is string => typeof x === 'string' && x !== '')
@@ -106,7 +112,7 @@ export function registerAgentStart(ctx: Context) {
           const deadline = Date.now() + (req.timeout_ms ?? 30000)
           for (;;) {
             try {
-              return await ctx.herdr.agentStart(req)
+              return await herdr.agentStart(req)
             } catch (err) {
               if (err instanceof HerdrError && err.serverCode === 'agent_pane_busy' && Date.now() < deadline) {
                 await new Promise(res => setTimeout(res, 500))
@@ -121,7 +127,7 @@ export function registerAgentStart(ctx: Context) {
         // 立即 prompt 会撞 agent_not_ready——等 agent.wait 观察到首个稳定状态
         // 再返回；等待失败（超时/未找到）不阻塞，模型可再显式 herdr_agent_wait
         if (info.interactive_ready !== true) {
-          await ctx.herdr.waitAgent({
+          await herdr.waitAgent({
             target: req.name,
             until: ['idle', 'working', 'blocked', 'done'],
             timeout_ms: Math.min(req.timeout_ms ?? 30000, 30000),
@@ -141,4 +147,14 @@ export function registerAgentStart(ctx: Context) {
       }
     },
   }))
+}
+/** 侧栏会话中无 pane_id 时的目标：聚焦 pane 若无 agent 则复用，否则在其右侧新建。 */
+export async function pickRoutedPane(herdr: HerdrClient): Promise<string> {
+  const snap = await herdr.snapshot()
+  const focused = snap.focused_pane_id ?? snap.panes[0]?.pane_id
+  if (!focused) throw new Error('the sidebar herdr session has no panes; pass pane_id explicitly')
+  const occupied = (snap.agents ?? []).some(a => a.pane_id === focused && typeof a.agent === 'string' && a.agent !== '')
+  if (!occupied) return focused
+  const { pane_id } = await herdr.paneSplit({ pane_id: focused, direction: 'right' })
+  return pane_id
 }

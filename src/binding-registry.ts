@@ -14,6 +14,17 @@ export interface HerdrSessionBinding {
   created: boolean
   /** 会话专属 workspace（created=true 且创建成功时存在）。 */
   workspace_id?: string
+  /**
+   * 绑定 pane 所在的 herdr 会话：undefined = 插件共享会话；
+   * 字符串/null = 会话专属（侧栏）herdr 会话名（null 为默认会话名，极少见）。
+   * 专属会话的 pane/workspace id 与共享会话的 id 空间不同，共享侧校验须排除。
+   */
+  herdr_session?: string | null
+}
+
+/** 绑定是否位于插件共享 herdr 会话中。 */
+export function isSharedBinding(b: HerdrSessionBinding): boolean {
+  return b.herdr_session === undefined
 }
 
 export function getBindingRegistry(): Map<string, HerdrSessionBinding> {
@@ -28,7 +39,7 @@ export function getBindingRegistry(): Map<string, HerdrSessionBinding> {
  * 纯遍历不改动 registry，不影响既有单测。
  */
 export function getBoundPaneIds(): string[] {
-  return [...new Set([...getBindingRegistry().values()].map(b => b.pane_id))]
+  return [...new Set([...getBindingRegistry().values()].filter(isSharedBinding).map(b => b.pane_id))]
 }
 
 /**
@@ -39,6 +50,7 @@ export function getBoundPaneIds(): string[] {
 export function getBoundWorkspaceIds(): string[] {
   return [...new Set(
     [...getBindingRegistry().values()]
+      .filter(isSharedBinding)
       .map(b => b.workspace_id)
       .filter((id): id is string => id != null)
   )]
