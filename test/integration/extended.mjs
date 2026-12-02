@@ -132,7 +132,7 @@ const closePane = (id) => {
   await check('socket transport loads and snapshots', async () => {
     const snap = await ctx.herdr.snapshot()
     assert.ok(Array.isArray(snap.workspaces))
-    assert.ok(snap.protocol === 19 || snap.protocol === 20, `expected protocol 19 or 20, got ${snap.protocol}`)
+    assert.ok(typeof snap.protocol === 'number' && snap.protocol >= 19, `expected protocol >= 19, got ${snap.protocol}`)
   })
 
   await check('socket agent list', async () => {

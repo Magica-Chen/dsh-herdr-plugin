@@ -60,7 +60,7 @@
     "link:dsh": "node scripts/link-dsh.mjs",
     "prebuild": "node scripts/link-dsh.mjs",
     "build": "tsdown && tsdown --config tsdown.web.config.ts",
-    "pretypecheck": "node scripts/link-dsh.mjs",
+    "pretypecheck": "npm run build",
     "typecheck": "tsc --noEmit",
     "gen:types": "node scripts/gen-types.mjs",
     "gen:types:check": "node scripts/gen-types.mjs --check",

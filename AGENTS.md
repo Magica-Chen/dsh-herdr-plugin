@@ -13,7 +13,7 @@ Contributor guide for **@magica-chen/dsh-plugin-herdr**, the Herdr control-plane
 ## Build, Test, and Development Commands
 
 - `npm install` — install build tools (no DSH packages).
-- `npm run link:dsh` — symlink `node_modules/@deepseek-ai` to the DSH installation on `PATH` (or `DSH_INSTALL_DIR`); runs automatically before `build` / `typecheck`. DSH packages are never installed from npm into this repo.
+- `npm run link:dsh` — symlink `node_modules/@deepseek-ai` to the DSH installation on `PATH` (or `DSH_INSTALL_DIR`); runs automatically before `build` (and `typecheck`, which builds first because tests import `lib/`). DSH packages are never installed from npm into this repo.
 - `npm run build` — tsdown: node entries plus the web client bundle into `lib/`.
 - `npm test` — builds first, then runs unit tests via `node --test`.
 - `npm run test:integration` — integration scripts against a live herdr server; SKIP (exit 0) when unavailable.
