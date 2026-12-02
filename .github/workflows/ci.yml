@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install DSH (provides the @deepseek-ai packages, linked by scripts/link-dsh.mjs)
+        run: npm install -g @deepseek-ai/dsh@0.2.2-rc.5
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
@@ -48,6 +50,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install DSH (provides the @deepseek-ai packages, linked by scripts/link-dsh.mjs)
+        run: npm install -g @deepseek-ai/dsh@0.2.2-rc.5
       - name: Install dependencies
         run: npm ci
       - name: Install herdr CLI (best effort)

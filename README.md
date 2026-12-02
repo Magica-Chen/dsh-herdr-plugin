@@ -65,13 +65,16 @@ Removing the bundle unloads the tools, the panel and the **Herdr** agent preset.
 ## Development
 
 ```sh
-npm install
+npm install               # build tools only (tsdown, typescript, xterm, types)
+npm run link:dsh          # link node_modules/@deepseek-ai to your DSH installation
 npm run build             # tsdown: node entries + web client bundle into lib/
 npm run quality           # typecheck + gen-types drift check + unit tests
 npm test                  # unit tests (node --test)
 npm run test:integration  # against a live herdr server; skips when unavailable
 npm run gen:types         # regenerate protocol types from the herdr schema fixture
 ```
+
+The plugin has no runtime dependencies of its own: DSH resolves `@deepseek-ai/*` from its installation, so an installed copy needs no `node_modules`. For development, `link:dsh` (also run automatically before `build` and `typecheck`) points `node_modules/@deepseek-ai` at the DSH found on `PATH` (or `DSH_INSTALL_DIR`), so types and tests use the exact packages DSH runs.
 
 Releases: bump `version` in `package.json`, then push a `v<version>` tag. The release workflow runs the quality gate, packs the tarball, attaches it to a GitHub release, and publishes to npm when the `NPM_TOKEN` repository secret is set.
 

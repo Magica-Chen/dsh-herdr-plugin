@@ -57,12 +57,15 @@
     "./icon": "./icon.svg"
   },
   "scripts": {
+    "link:dsh": "node scripts/link-dsh.mjs",
+    "prebuild": "node scripts/link-dsh.mjs",
     "build": "tsdown && tsdown --config tsdown.web.config.ts",
+    "pretypecheck": "node scripts/link-dsh.mjs",
+    "typecheck": "tsc --noEmit",
     "gen:types": "node scripts/gen-types.mjs",
     "gen:types:check": "node scripts/gen-types.mjs --check",
     "test": "npm run build && node --experimental-transform-types --test \"test/unit/*.test.ts\"",
     "test:integration": "npm run build && node test/integration/run.mjs && node test/integration/extended.mjs && node test/integration/events.mjs && node test/integration/close-rename.mjs && node test/integration/terminal-session.mjs",
-    "typecheck": "tsc --noEmit",
     "quality": "npm run typecheck && npm run gen:types:check && npm test",
     "dsh:blank": "node scripts/blank-dsh.mjs",
     "dsh:blank:reset": "node scripts/blank-dsh.mjs --reset",
@@ -82,13 +85,6 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-jobs": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "^26.0.0",
     "@types/react": "^19.2.18",
     "@xterm/addon-fit": "0.11.0",

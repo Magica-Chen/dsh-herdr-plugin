@@ -65,13 +65,16 @@ dsh plugin --profile web remove @magica-chen/dsh-plugin-herdr
 ## 开发
 
 ```sh
-npm install
+npm install               # 仅安装构建工具（tsdown、typescript、xterm、类型）
+npm run link:dsh          # 把 node_modules/@deepseek-ai 链接到本机 DSH 安装
 npm run build             # tsdown：node 入口 + web client bundle 输出到 lib/
 npm run quality           # typecheck + gen-types 漂移检查 + 单测
 npm test                  # 单测（node --test）
 npm run test:integration  # 对接真实 herdr server；不可用时跳过
 npm run gen:types         # 从 herdr schema fixture 重新生成协议类型
 ```
+
+插件自身没有运行时依赖：DSH 从自身安装解析 `@deepseek-ai/*`，安装后的副本不需要 `node_modules`。开发时 `link:dsh`（`build`、`typecheck` 前也会自动执行）把 `node_modules/@deepseek-ai` 指向 `PATH` 上的 DSH（或 `DSH_INSTALL_DIR`），类型检查与测试使用的正是 DSH 运行时的包。
 
 发布：修改 `package.json` 的 `version`，推送 `v<version>` 标签。release 工作流会跑质量门、打包、创建 GitHub Release 并附上发布包；若仓库配置了 `NPM_TOKEN` secret，同时发布到 npm。
 
