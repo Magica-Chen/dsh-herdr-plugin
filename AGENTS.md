@@ -1,24 +1,24 @@
 # Repository Guidelines
 
-Contributor guide for **dsh-plugin-herdr**, the Herdr control-plane plugin for DeepSeek Harness (DSH): it registers `herdr_*` tools, a Web panel, and the "Herdr 模式" agent preset.
+Contributor guide for **@magica-chen/dsh-plugin-herdr**, the Herdr control-plane plugin for DeepSeek Harness (DSH): it registers `herdr_*` tools, a Web panel, and per-conversation Herdr sessions in the DSH sidebar, and the "Herdr" agent preset.
 
 ## Project Structure & Module Organization
 
-- `src/` — TypeScript source: `index.ts` (server entry), `client-entry.ts` (client entry), `tools/` (one file per `herdr_*` tool), `events/`, `client/` (transport backends), `assets/` (embedded skill), `client-logic.ts` (pure UI logic, node-testable), `session-mode.ts`, `preset-install.ts`.
+- `src/` — TypeScript source: `index.ts` (server entry), `client-entry.ts` (client entry), `tools/` (one file per `herdr_*` tool), `events/`, `client/` (transport backends), `assets/` (embedded skill), `client-logic.ts` (pure UI logic, node-testable), `session-mode.ts` (Herdr-mode binding), `herdr-routing.ts` (per-conversation session routing), `sidebar-terminal.ts` (sidebar terminal launch).
 - `src/web/` — Web panel (client bundle): `app.tsx` (slot wiring), `herdr-view.tsx` / `pane-list.tsx` / `pane-card.tsx` (panel UI), `mode.ts` (herdr-mode gate, mirrors `html[data-herdr-mode]`), `tab-controller.ts` (Herdr tab DOM marking), `hero-branding.ts` (new-session hero branding: purple input-card border, herdr logo & split headline, MutationObserver marking), `styles.ts` (injected CSS), `logo-path.ts` (shared herdr logo path).
 - `test/` — `unit/` (`*.test.ts`), `integration/` (real-herdr `.mjs` scripts), `fixtures/` (herdr API schema).
-- `presets/herdr/` — the "Herdr 模式" agent preset; `scripts/` — codegen (`gen-types.mjs`, `embed-skill.mjs`).
-- `lib/` — build output (generated, gitignored); `cordis.patch.yml` — runtime plugin wiring.
+- `cordis.patch.yml` — runtime plugin wiring, including the "Herdr" agent preset row (`preset-herdr`); `scripts/` — codegen (`gen-types.mjs`, `embed-skill.mjs`).
+- `lib/` — build output (generated, gitignored).
 
 ## Build, Test, and Development Commands
 
-- `pnpm install` — install dependencies.
-- `pnpm build` — tsdown: node entries plus the web client bundle into `lib/`.
-- `pnpm test` — builds first, then runs unit tests via `node --test`.
-- `pnpm test:integration` — integration scripts against a live herdr server; SKIP (exit 0) when unavailable.
-- `pnpm typecheck` — `tsc --noEmit`.
-- `pnpm gen:types` / `pnpm gen:types:check` — regenerate protocol types from `test/fixtures/herdr-api.schema.json`; the check fails on drift.
-- `pnpm quality` — full gate (typecheck + drift check + unit tests). Run before pushing.
+- `npm install` — install dependencies.
+- `npm run build` — tsdown: node entries plus the web client bundle into `lib/`.
+- `npm test` — builds first, then runs unit tests via `node --test`.
+- `npm run test:integration` — integration scripts against a live herdr server; SKIP (exit 0) when unavailable.
+- `npm run typecheck` — `tsc --noEmit`.
+- `npm run gen:types` / `npm run gen:types:check` — regenerate protocol types from `test/fixtures/herdr-api.schema.json`; the check fails on drift.
+- `npm run quality` — full gate (typecheck + drift check + unit tests). Run before pushing.
 
 ## Coding Style & Naming Conventions
 
@@ -40,7 +40,7 @@ The Web panel supports runtime language switching (zh / en); every new user-faci
 - **Language source**: DSH's `html lang` is static (`zh-CN`) — the runtime language lives in the `locale` service (LocaleFace: `getSnapshot()` / `subscribe`). The client injects it in `src/web/app.tsx` (`inject = ['slots', 'locale']`) and `hero-branding.ts`'s `setHerdrLang()` mirrors it to `data-herdr-lang` on marked elements; CSS switches copy per attribute (`:lang()` is unreliable).
 - **Shared panel dictionary**: `src/web/i18n.ts` is the single source for panel copy — `I18N_KEYS` (key → `{ zh, en }`), `t(key, params)` templating, and `useHerdrLang()` / `getHerdrLang()` / `setHerdrLang()`. New user-visible panel copy goes there with both languages; `test/unit/i18n.test.ts` enforces dictionary completeness.
 - **Hero copy constants**: zh + en pairs (e.g. `HERDR_HERO_TEXT` / `HERDR_HERO_TEXT_EN` in `src/web/hero-branding.ts`); add both languages and extend the drift-sentinel tests in `test/unit/hero-branding.test.ts`.
-- **Custom agent presets have no i18n** (`preset.yml` `name`/`description` are single strings; built-ins translate via shell locale keys) — the hero-page preset chip and the menu/settings name+description are localized by DOM text replacement (`HERDR_PRESET_NAME_ZH/EN`, `HERDR_PRESET_DESC_ZH/EN`), re-applied by the MutationObserver / TreeWalker.
+- **Custom agent presets have no i18n** (the `preset-herdr` row's `name`/`description` in `cordis.patch.yml` are single strings; built-ins translate via shell locale keys) — the hero-page preset chip and the menu/settings name+description are localized by DOM text replacement (`HERDR_PRESET_NAME_ZH/EN`, `HERDR_PRESET_DESC_ZH/EN`), re-applied by the MutationObserver / TreeWalker.
 - The archived interactive prototype (`docs/archive/`) simulates the language switch for manual verification.
 
 ## Commit & Pull Request Guidelines

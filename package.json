@@ -1,7 +1,29 @@
 {
-  "name": "dsh-plugin-herdr",
-  "version": "0.0.1",
+  "name": "@magica-chen/dsh-plugin-herdr",
+  "version": "0.1.0",
+  "description": "Herdr terminal multiplexer for DeepSeek Harness: herdr_* tools, a per-conversation Herdr session in the sidebar, a Web panel and a Herdr agent preset.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "herdr",
+    "terminal",
+    "multiplexer",
+    "agents"
+  ],
   "license": "MIT",
+  "author": "Magica-Chen",
+  "contributors": [
+    "sunny0826 (original author)"
+  ],
+  "homepage": "https://github.com/Magica-Chen/dsh-herdr-plugin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Magica-Chen/dsh-herdr-plugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Magica-Chen/dsh-herdr-plugin/issues"
+  },
   "type": "module",
   "main": "lib/index.mjs",
   "types": "lib/index.d.mts",
@@ -10,7 +32,8 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "presets"
+    "locale",
+    "icon.svg"
   ],
   "exports": {
     ".": {
@@ -29,47 +52,75 @@
       "types": "./lib/session-mode.d.mts",
       "default": "./lib/session-mode.mjs"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "scripts": {
     "build": "tsdown && tsdown --config tsdown.web.config.ts",
     "gen:types": "node scripts/gen-types.mjs",
     "gen:types:check": "node scripts/gen-types.mjs --check",
-    "test": "pnpm build && node --experimental-transform-types --test \"test/unit/*.test.ts\"",
-    "test:integration": "pnpm build && node test/integration/run.mjs && node test/integration/extended.mjs && node test/integration/events.mjs && node test/integration/close-rename.mjs && node test/integration/terminal-session.mjs",
+    "test": "npm run build && node --experimental-transform-types --test \"test/unit/*.test.ts\"",
+    "test:integration": "npm run build && node test/integration/run.mjs && node test/integration/extended.mjs && node test/integration/events.mjs && node test/integration/close-rename.mjs && node test/integration/terminal-session.mjs",
     "typecheck": "tsc --noEmit",
-    "quality": "pnpm typecheck && pnpm gen:types:check && pnpm test",
-    "prepare": "pnpm build",
+    "quality": "npm run typecheck && npm run gen:types:check && npm test",
     "dsh:blank": "node scripts/blank-dsh.mjs",
-    "dsh:blank:reset": "node scripts/blank-dsh.mjs --reset"
+    "dsh:blank:reset": "node scripts/blank-dsh.mjs --reset",
+    "prepack": "npm run build"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
+      "platform": "web",
+      "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-runtime"
-      ],
-      "platform": "web"
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   },
-  "dependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-agent": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-jobs": "^0.0.1-rc.3",
-    "@deepseek-ai/dsh-tools": "^0.0.1-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "^0.1.0-rc.6",
-    "@deepseek-ai/schemastery": "*",
-    "@xterm/addon-fit": "0.11.0",
-    "@xterm/xterm": "6.0.0"
-  },
   "devDependencies": {
-    "@deepseek-ai/dsh-skill": "0.0.1-rc.1",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-jobs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "^26.0.0",
     "@types/react": "^19.2.18",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "react": "^19.2.8",
     "tsdown": "^0.22.14",
     "typescript": "^5.9.0"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.3 <0.3.0",
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4 || >=4.0.6-alpha.2 <5.0.0",
+    "@deepseek-ai/schemastery": "^3.18.2 || >=3.18.6-alpha.2 <4.0.0",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.2",
+    "@deepseek-ai/dsh-jobs": "^0.2.2-rc.2",
+    "@deepseek-ai/dsh-agent": "^0.2.2-rc.2",
+    "@deepseek-ai/dsh-skill": "^0.2.2-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-jobs": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

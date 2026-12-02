@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Herdr",
+    "description": "Control the Herdr terminal multiplexer from DSH. Adds herdr_* tools (snapshot, run commands in persistent panes, start/prompt/wait for other agents), a Herdr tab beside Conversation/Trajectory, and a \"Herdr\" agent preset that binds each session to its own Herdr workspace and reports status to the Herdr sidebar. Requires a running Herdr server (herdr on PATH, POSIX socket); talks only to the local Herdr socket."
+  }
+}

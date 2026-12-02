@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Herdr",
+    "description": "在 DSH 中控制 Herdr 终端复用器。提供 herdr_* 工具（快照、在持久 pane 中运行命令、启动/提示/等待其他代理）、对话/轨迹旁的 Herdr 标签页，以及「Herdr」代理预设：每个会话绑定专属 Herdr workspace 并向 Herdr 侧边栏上报状态。需要本机运行 Herdr 服务（herdr 在 PATH 中，POSIX socket）；仅与本地 Herdr socket 通信。"
+  }
+}

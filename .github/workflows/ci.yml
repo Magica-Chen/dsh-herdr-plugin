@@ -22,24 +22,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          # 不用 cache: pnpm：pnpm 10 的 store 路径与 setup-node 预期不符，
-          # post 步骤报 "Path Validation Error" 导致整个 job 失败（已实测）；依赖很小，不缓存也够快
-      - name: Enable pnpm
-        run: corepack enable
+          cache: npm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: Typecheck
-        run: pnpm typecheck
+        run: npm run typecheck
       - name: Generated types drift check
-        run: pnpm gen:types:check
+        run: npm run gen:types:check
       - name: Unit tests
-        run: pnpm test
+        run: npm test
 
   integration:
     name: Integration (real herdr, optional)
@@ -50,18 +44,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          # 不用 cache: pnpm：pnpm 10 的 store 路径与 setup-node 预期不符，
-          # post 步骤报 "Path Validation Error" 导致整个 job 失败（已实测）；依赖很小，不缓存也够快
-      - name: Enable pnpm
-        run: corepack enable
+          cache: npm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: Install herdr CLI (best effort)
         run: |
           curl -fsSL https://herdr.dev/install.sh | sh || echo 'herdr install failed (integration will SKIP)'
@@ -85,4 +73,4 @@ jobs:
           echo 'herdr server did not become ready (integration will SKIP)'
           exit 0
       - name: Integration tests
-        run: pnpm test:integration
+        run: npm run test:integration
