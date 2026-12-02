@@ -1,4 +1,6 @@
-# dsh-herdr-plugin
+<p align="center"><img src="icon.svg" width="96" alt="dsh-herdr-plugin icon"></p>
+
+<h1 align="center">dsh-herdr-plugin</h1>
 
 > [English](README.md) | **简体中文**
 
