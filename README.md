@@ -1,58 +1,64 @@
-# DSH Herdr plugin
+# dsh-herdr-plugin
 
 > **English** | [简体中文](README.zh-CN.md)
 
-![home](assets/demo.gif)
+Run [Herdr](https://herdr.dev), the terminal multiplexer for coding agents, inside [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). Each conversation gets its own Herdr session in the DSH sidebar, and the agent drives panes, commands and other coding agents through `herdr_*` tools.
 
-Herdr control-plane plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness): observe and drive [Herdr](https://herdr.dev) — a terminal workspace manager for AI coding agents — directly from DSH sessions.
+## Highlights
 
-## Features
+| | |
+|---|---|
+| **Herdr in the sidebar** | The Herdr TUI opens in a terminal tab of DSH's right sidebar, next to the conversation. You can watch the agent work and type into it yourself. |
+| **One session per conversation** | Every conversation gets a private Herdr session (`dsh-<id>`), started in the project folder. Your own Herdr session is never touched unless you ask for it. |
+| **Agent tools** | 20 `herdr_*` tools: run commands in panes, start/prompt/wait for agents (`pi`, `codex`, `claude`, …), read output, manage workspaces, tabs and layouts, send notifications. |
+| **Herdr agent preset** | Pick **Herdr** when starting a new conversation to get an agent set up to delegate work to Herdr panes. |
+| **Web panel** | A Herdr tab lists the conversation's panes and agents with live status, and has buttons to open Herdr in the sidebar. |
+| **Background waits** | `herdr_agent_wait` and `herdr_pane_run` can run in the background and return a DSH job id. |
 
-- **Control plane** — 20 `herdr_*` tools over Herdr's Unix-domain socket (snapshot, agents, panes, workspaces, layout, notifications, sidebar)
-- **Session-scoped UI** — Herdr tab and side panel show only the current session's workspace; hidden outside Herdr mode
-- **Herdr mode** — pick the **Herdr** agent preset for a new conversation: it gets its own Herdr session (`dsh-<id>`), started in the project folder and shown in the DSH sidebar. Your existing Herdr is never touched (declared in `cordis.patch.yml` as an `@deepseek-ai/dsh-agent-preset` row)
-- **Herdr in the DSH sidebar** — `herdr_open_sidebar` (or the panel buttons) opens the Herdr TUI in a terminal tab of DSH's right sidebar, starting the Herdr server if needed. Two targets:
-  - `mode: "new"` (default, **New Herdr in sidebar**) — a separate Herdr session dedicated to the conversation (`herdr --session dsh-<id>`), with its own workspaces and panes, independent of the Herdr you run elsewhere. Reopening returns to the same session; it keeps running after the tab closes (`herdr session stop|delete dsh-<id>` to remove it).
-  - `mode: "shared"` (**Attach Herdr in sidebar**) — a second client of the shared Herdr session, i.e. the same panes as your other Herdr terminals, focused on the conversation's workspace.
-  - `herdr_session: "<name>"` attaches to any named session (`"default"` = the default one). Change the default with the `sidebarMode` config (`new` | `shared`).
-  - Every `herdr_*` tool in a conversation acts on that conversation's own Herdr session (`dsh-<id>`), started and opened in the sidebar automatically on first use — your existing Herdr is never touched unless you explicitly open `shared` (which switches the conversation's tools to it) or set `sidebarMode: shared`. Without `pane_id`, `herdr_agent_start` reuses the focused empty pane there or splits next to it.
-  Model-opened tabs run under the session's sandbox mode; the panel buttons open with your own user permissions.
-- **Background waits** — `herdr_agent_wait` / `herdr_pane_run` accept `run_in_background` and return a DSH job id (collect with `job_output`)
+## Requirements
+
+- DSH `>=0.2.2-rc.3 <0.3.0` with a Web profile (e.g. `web`)
+- [Herdr](https://herdr.dev) on `PATH` (tested with 0.9.5, protocol 22). The plugin starts Herdr servers itself.
+- Linux or macOS
 
 ## Install
 
-Prerequisites:
-
-- DSH `>=0.2.2-rc.3 <0.3.0` (Web profile, e.g. `web`)
-- [Herdr](https://herdr.dev) on `PATH` (tested with herdr 0.9.5, protocol 22). The plugin starts Herdr servers itself when needed.
-- Linux or macOS (Herdr's socket is a Unix-domain socket)
-
-**From the DSH Web GUI:** open **Plugins → Add plugin** and paste the release tarball URL:
+In the DSH Web GUI, open **Plugins → Add plugin** and paste:
 
 ```text
 https://github.com/Magica-Chen/dsh-herdr-plugin/releases/download/v0.1.0/magica-chen-dsh-plugin-herdr-0.1.0.tgz
 ```
 
-**From the command line:**
+Or from a terminal:
 
 ```sh
-# GitHub release tarball (recommended)
 dsh plugin --profile web add https://github.com/Magica-Chen/dsh-herdr-plugin/releases/download/v0.1.0/magica-chen-dsh-plugin-herdr-0.1.0.tgz
+```
 
-# npm (when published)
-dsh plugin --profile web add @magica-chen/dsh-plugin-herdr
+Refresh the Web page afterwards. To upgrade, install a newer URL from the [Releases page](https://github.com/Magica-Chen/dsh-herdr-plugin/releases) the same way.
 
-# from source
+<details>
+<summary>Install from source</summary>
+
+```sh
 git clone https://github.com/Magica-Chen/dsh-herdr-plugin.git
 cd dsh-herdr-plugin && npm install && npm run build
 dsh plugin --profile web add "$PWD"
 ```
 
-You can also ask a DSH agent to install it: *"install the plugin from <tarball URL>"* (it uses `plugin_manager` → `install_bundle`). Refresh the Web page afterwards to load the panel. The rows `dsh-plugin-herdr-client`, `dsh-plugin-herdr` and `preset-herdr` should be active in `dsh plugin --profile web list`.
+</details>
 
-Every release is listed on the [Releases page](https://github.com/Magica-Chen/dsh-herdr-plugin/releases); to upgrade, install the newer tarball URL the same way.
+## Usage
 
-The plugin declares its DSH packages (`@deepseek-ai/cordis`, `dsh-tools`, …) as **peer dependencies**, so they always resolve from your DSH installation rather than from a copy installed next to the plugin.
+- **Start a Herdr conversation:** choose the **Herdr** preset on the new-conversation page, or just ask any agent to use Herdr.
+- **Open Herdr yourself:** use the buttons in the Herdr panel, or ask the agent to open it in the sidebar.
+- **Sidebar targets** (`herdr_open_sidebar`):
+  - `mode: "new"` (default): the conversation's own session. It keeps running after the tab closes, and reopening returns to it.
+  - `mode: "shared"`: attach to your shared Herdr session, the same panes you see in your other Herdr terminals. This also switches the conversation's `herdr_*` tools to it.
+  - `herdr_session: "<name>"`: attach to any named session.
+- **Configuration:** `sidebarMode` (`new` | `shared`) sets the default target.
+
+Tabs the agent opens run under the conversation's sandbox mode. Tabs you open from the panel run with your own permissions.
 
 ## Uninstall
 
@@ -60,24 +66,22 @@ The plugin declares its DSH packages (`@deepseek-ai/cordis`, `dsh-tools`, …) a
 dsh plugin --profile web remove @magica-chen/dsh-plugin-herdr
 ```
 
-Removing the bundle unloads the tools, the panel and the **Herdr** agent preset. Per-conversation Herdr sessions keep running until you remove them: `herdr session list`, then `herdr session stop <name>` and `herdr session delete <name>` for each `dsh-…` session.
+Per-conversation sessions keep running until you remove them. List them with `herdr session list`, then run `herdr session stop <name> && herdr session delete <name>` for each `dsh-…` session.
 
 ## Development
 
 ```sh
-npm install               # build tools only (tsdown, typescript, xterm, types)
+npm install               # build tools only
 npm run link:dsh          # link node_modules/@deepseek-ai to your DSH installation
-npm run build             # tsdown: node entries + web client bundle into lib/
-npm run quality           # typecheck + gen-types drift check + unit tests
-npm test                  # unit tests (node --test)
-npm run test:integration  # against a live herdr server; skips when unavailable
-npm run gen:types         # regenerate protocol types from the herdr schema fixture
+npm run build             # build lib/ (server entries + web bundle)
+npm run quality           # typecheck + protocol-type drift check + unit tests
+npm run test:integration  # against a live Herdr server; skips when unavailable
 ```
 
-The plugin has no runtime dependencies of its own: DSH resolves `@deepseek-ai/*` from its installation, so an installed copy needs no `node_modules`. For development, `link:dsh` (also run automatically before `build` and `typecheck`) points `node_modules/@deepseek-ai` at the DSH found on `PATH` (or `DSH_INSTALL_DIR`), so types and tests use the exact packages DSH runs.
+The plugin has no runtime dependencies of its own: DSH supplies `@deepseek-ai/*` from its installation. `link:dsh` (run automatically before `build`) points `node_modules/@deepseek-ai` at the DSH on `PATH` (or `DSH_INSTALL_DIR`), so tests use the same packages DSH runs.
 
-Releases: bump `version` in `package.json`, then push a `v<version>` tag. The release workflow runs the quality gate, packs the tarball, attaches it to a GitHub release, and publishes to npm when the `NPM_TOKEN` repository secret is set.
+To release, bump `version` in `package.json` and push a `v<version>` tag. CI runs the quality gate and attaches the tarball to a GitHub release. It also publishes to npm when the `NPM_TOKEN` secret is set.
 
-## Credits
+## License
 
-Based on [sunny0826/dsh-plugin-herdr](https://github.com/sunny0826/dsh-plugin-herdr) (MIT). This fork updates it for DSH 0.2.2 and Herdr protocol 22, fixes several runtime bugs, and adds per-conversation Herdr sessions in the DSH sidebar.
+MIT. Originally derived from [sunny0826/dsh-plugin-herdr](https://github.com/sunny0826/dsh-plugin-herdr).
